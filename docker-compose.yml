@@ -1,0 +1,80 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:5.0
+    container_name: telugu-news-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+      - ./mongodb-init:/docker-entrypoint-initdb.d
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-telugu-news-root}
+      MONGO_INITDB_DATABASE: telugu-news
+    networks:
+      - telugu-news-network
+
+  backend:
+    build: 
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: telugu-news-backend
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    depends_on:
+      - mongodb
+    environment:
+      - NODE_ENV=production
+      - MONGODB_URI=mongodb://root:${MONGO_ROOT_PASSWORD:-telugu-news-root}@mongodb:27017/telugu-news?authSource=admin
+    env_file:
+      - ./server/.env
+    volumes:
+      - ./server/uploads:/app/uploads
+      - ./logs:/app/logs
+    networks:
+      - telugu-news-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  frontend:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+    container_name: telugu-news-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      - backend
+    volumes:
+      - ./ssl-certs:/etc/nginx/ssl
+    networks:
+      - telugu-news-network
+
+  # Optional: Redis for caching
+  redis:
+    image: redis:alpine
+    container_name: telugu-news-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - telugu-news-network
+
+volumes:
+  mongodb_data:
+  redis_data:
+
+networks:
+  telugu-news-network:
+    driver: bridge
